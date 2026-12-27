@@ -1,6 +1,5 @@
 using MySql.Data.MySqlClient;
 using AuthSystem.DTO.Response;
-using AuthSystem.DTO.Response;
 using Microsoft.Extensions.Configuration;
 using System.Data;
 

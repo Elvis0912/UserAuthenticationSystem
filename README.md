@@ -1,172 +1,116 @@
-# AuthSystem - Full Stack Authentication System
+# AuthSystem — Full-Stack Authentication System
 
-A robust and secure Full Stack User Authentication System built with **.NET Core Web API** and **React.js**. This project features a modern split-screen design, JWT authentication, and MySQL database integration.
+A full-stack user authentication app: **ASP.NET Core 9 Web API** + **React 18 (Vite)** + **MySQL**, with JWT bearer auth, BCrypt password hashing, parameterized stored procedures, a global exception middleware and a split-screen glassmorphism UI.
 
-## 🚀 Features
+![Login page](screenshots/frontend%28React%29/Login-Page.png)
 
-- **User Registration**: Secure sign-up with password hashing and duplicate email checks.
-- **User Login**: JWT-based authentication with "Remember Me" functionality.
-- **Protected Profiles**: Secure Dashboard access requiring valid JWT tokens.
-- **UI/UX**: Premium design using **Inter** font, **Glassmorphism**, and split-screen layouts.
-- **Bonus Feature 1**: Password show/hide toggle for improved accessibility.
-- **Bonus Feature 2**: "Remember Me" sync (persistence across browser restarts).
+## Features
 
----
+- **Registration** — duplicate-email check in the database, passwords hashed with BCrypt before they ever reach SQL
+- **Login** — JWT issued on valid credentials; "Keep me signed in" persists the token in `localStorage`, otherwise `sessionStorage`
+- **Protected profile** — `GET /api/user/profile` requires a valid bearer token and reads the email claim from it
+- **React auth flow** — Axios request interceptor attaches the bearer token; response interceptor clears the session and redirects to `/login` on a `401`
+- **Password show/hide** toggle on the login and registration forms
+- **Hardening** — parameterized stored-procedure calls, unique email constraint, token expiry validation, global exception middleware
+- **Logging** — Serilog to console and rolling daily files
+- **API docs** — Swagger UI with a bearer-token security scheme
 
-## 🛠️ Tech Stack
+## Tech stack
 
-### Frontend
-- **Framework**: React.js (Vite)
-- **Styling**: Vanilla CSS (Modern Design System)
-- **HTTP Client**: Axios (with Request/Response Interceptors)
-- **Routing**: React Router DOM
+| Layer | What it uses |
+| :--- | :--- |
+| **Backend** | ASP.NET Core 9 Web API, layered projects (`API`, `BL`, `DL`, `DTO`, `GL`), JWT Bearer, BCrypt.Net-Next, `MySql.Data` (ADO.NET), Serilog, Swashbuckle |
+| **Database** | MySQL 8 — `Users` table + `sp_AuthUser` stored procedure |
+| **Frontend** | React 18, Vite 5, React Router 6, Axios, SweetAlert2 (CDN) |
 
-### Backend
-- **Framework**: .NET 8.0 Core Web API
-- **Security**: JWT Authentication, Custom Password Hasing
-- **Database Provider**: Pomelo.EntityFrameworkCore.MySql
+## Screenshots
 
-### Database
-- **Engine**: MySQL 8.0
-- **Table Structure**: `Users` table with unique Email constraints.
+| Register | Dashboard |
+| :---: | :---: |
+| ![Register page](screenshots/frontend%28React%29/Registration-Page.png) | ![Dashboard](screenshots/frontend%28React%29/Dashboard-Page.png) |
 
----
+API screenshots (Swagger / Postman calls for register, login and profile) are in [`screenshots/backend(WebApi)`](screenshots/backend%28WebApi%29).
 
-## 🏗️ Setup Instructions
+## Project structure
 
-### 1. Database Setup
-Follow these steps to set up the MySQL database:
-
-#### Step A: Create Database & Table
-Run the following from [database/Db_Table.sql]
-```sql
-CREATE DATABASE authdb;
-USE authdb;
-
-CREATE TABLE Users (
-    Id INT AUTO_INCREMENT PRIMARY KEY,
-    Name VARCHAR(100),
-    Email VARCHAR(100) UNIQUE,
-    PasswordHash VARCHAR(255),
-    CreatedAt DATETIME DEFAULT CURRENT_TIMESTAMP
-);
+```
+backend/
+  AuthSystem.API/     controllers, middleware, Program.cs, Swagger
+  AuthSystem.BL/      AuthBL — validation, hashing, token issue
+  AuthSystem.DL/      UserDL — ADO.NET calls to sp_AuthUser
+  AuthSystem.DTO/     request/response DTOs
+  AuthSystem.GL/      JwtHelper, PasswordHasher
+database/
+  Db_Table.sql        database + Users table
+  Stored_Procedure.sql sp_AuthUser (REGISTER / LOGIN / PROFILE)
+frontend/
+  src/pages/          Login, Register, Dashboard
+  src/services/api.js Axios instance + interceptors
+screenshots/          UI and API screenshots
 ```
 
-#### Step B: Create Stored Procedure
-Run the following from [database/Stored_Procedure.sql]
-```sql
-DELIMITER $$
+## Run locally
 
-CREATE PROCEDURE sp_AuthUser (
-    IN p_Action VARCHAR(20),
-    IN p_Name VARCHAR(100),
-    IN p_Email VARCHAR(100),
-    IN p_PasswordHash VARCHAR(255)
-)
-BEGIN
+### 1. Database
 
-    -- 1. REGISTER
-    IF p_Action = 'REGISTER' THEN
-        IF EXISTS (SELECT 1 FROM Users WHERE Email = p_Email) THEN
-            SELECT 409 AS StatusCode, 'Email already exists' AS Message;
-        ELSE
-            INSERT INTO Users (Name, Email, PasswordHash)
-            VALUES (p_Name, p_Email, p_PasswordHash);
-            SELECT 200 AS StatusCode, 'User registered successfully' AS Message;
-        END IF;
+Run [`database/Db_Table.sql`](database/Db_Table.sql), then [`database/Stored_Procedure.sql`](database/Stored_Procedure.sql) in MySQL (or MySQL Workbench). The first creates the `authdb` database and `Users` table; the second creates `sp_AuthUser`.
 
-    -- 2. LOGIN
-    ELSEIF p_Action = 'LOGIN' THEN
-        IF NOT EXISTS (SELECT 1 FROM Users WHERE Email = p_Email) THEN
-            SELECT 404 AS StatusCode, 'User not found' AS Message;
-        ELSE
-            SELECT 200 AS StatusCode, 'Login Successful' AS Message,
-                   Id, Name, Email, PasswordHash
-            FROM Users WHERE Email = p_Email;
-        END IF;
+### 2. Configure the API
 
-    -- 3. PROFILE
-    ELSEIF p_Action = 'PROFILE' THEN
-        IF NOT EXISTS (SELECT 1 FROM Users WHERE Email = p_Email) THEN
-            SELECT 404 AS StatusCode, 'User not found' AS Message;
-        ELSE
-            SELECT 200 AS StatusCode, 'Profile data fetched' AS Message,
-                   Id, Name, Email, NULL AS PasswordHash
-            FROM Users WHERE Email = p_Email;
-        END IF;
-    END IF;
+Set your own MySQL connection string and JWT key instead of the placeholders in `backend/AuthSystem.API/appsettings.json`. Prefer user-secrets so nothing sensitive lives in the repo:
 
-END $$
-
-DELIMITER ;
+```bash
+cd backend/AuthSystem.API
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "server=localhost;database=authdb;user=YOUR_USERNAME;password=YOUR_PASSWORD"
+dotnet user-secrets set "Jwt:Key" "a-random-secret-with-at-least-32-characters"
 ```
 
-### 2. Backend Configuration
+### 3. Run the API
 
-#### Step A: Connection String Setup
-1. Open `AuthSystem/backend/AuthSystem.API/appsettings.json`.
-2. Locate the `ConnectionStrings` section and update it with your local MySQL credentials:
-   ```json
-   "ConnectionStrings": {
-     "DefaultConnection": "server=localhost;database=authdb;user=YOUR_USERNAME;password=YOUR_PASSWORD"
-   }
-   ```
+```bash
+cd backend/AuthSystem.API
+dotnet restore
+dotnet run
+```
 
-#### Step B: Run the API
-1. In the terminal:
-   ```bash
-   cd AuthSystem/backend/AuthSystem.API
-   dotnet restore
-   dotnet run
-   ```
-   *The API will be available at http://localhost:5000*
+API: `http://localhost:5000` — Swagger UI: `http://localhost:5000/swagger`
 
-### 3. Frontend Configuration
-1. In a new terminal:
-   ```bash
-   cd AuthSystem/frontend
-   npm install
-   npm run dev
-   ```
-   *The app will be available at http://localhost:5173*
+### 4. Run the frontend
 
----
+```bash
+cd frontend
+npm install
+npm run dev
+```
 
-## 🔌 API Endpoints
+App: `http://localhost:5173` (Vite proxies `/api` to `http://localhost:5000`).
 
-| Method | Endpoint | Description | Auth Required |
-| :--- | :--- | :--- | :---: |
-| `POST` | `/api/auth/register` | Register a new user | No |
-| `POST` | `/api/auth/login` | Login and receive JWT | No |
-| `GET` | `/api/user/profile` | Get logged-in user details | **Yes (JWT)** |
+## API endpoints
 
----
+| Method | Endpoint | Body / auth | Returns |
+| :--- | :--- | :--- | :--- |
+| `POST` | `/api/auth/register` | `{ username, email, password }` | `200` on success, `409` if the email exists |
+| `POST` | `/api/auth/login` | `{ email, password }` | `200` + JWT token and username, `404` unknown email, `401` wrong password |
+| `GET` | `/api/user/profile` | `Authorization: Bearer <token>` | `200` + user details (no password hash), `401` without a valid token |
 
-## 🛡️ Security Implementation
+## Security notes
 
-- **JWT Authentication**: Secured with a 32-character secret key.
-- **Axios Interceptor**: Automatically attaches the Bearer Token to all protected requests.
-- **Auto-Logout**: A response interceptor automatically purges invalid/expired sessions and redirects to Login.
-- **SQL Protection**: Use of safe parameterized stored procedures to prevent SQL injection.
+- Passwords are hashed with **BCrypt** (`BCrypt.Net-Next`) and verified with `BCrypt.Verify` — plaintext is never stored or logged.
+- All database access goes through the **parameterized** stored procedure `sp_AuthUser` (`MySqlCommand` parameters), so inputs are never concatenated into SQL.
+- JWTs are validated for issuer, lifetime and signing key; tokens expire after 1 hour.
+- The production JWT key and connection string are read from configuration, not hard-coded.
+- For real deployments, restrict CORS to the frontend origin (the demo uses `AllowAll` for local development).
+
+## Testing scenarios
+
+Verified manually in development:
+
+1. **Successful login** — token returned and stored (`localStorage` when "Keep me signed in", otherwise `sessionStorage`).
+2. **Invalid login** — wrong password returns `401` with a clear error message.
+3. **Duplicate registration** — blocked by the unique email constraint (`409`).
+4. **401 handling** — a missing, expired or tampered token clears the session and redirects to `/login`.
+5. **Protected profile** — Swagger's bearer auth returns the logged-in user's details.
 
 ---
 
-## 📸 Screenshots
-
-Visual documentation of the project can be found in the [screenshots](file:///c:/Users/elvis/source/repos/UserAuthenticationApp/AuthSystem/screenshots) folder:
-
-- **Frontend (React)**: Screenshots of the Login, Registration, and Dashboard pages are available in [screenshots/frontend(React)](file:///c:/Users/elvis/source/repos/UserAuthenticationApp/AuthSystem/screenshots/frontend(React)).
-- **Backend (WebApi)**: API testing and Swagger documentation screenshots are available in [screenshots/backend(WebApi)](file:///c:/Users/elvis/source/repos/UserAuthenticationApp/AuthSystem/screenshots/backend(WebApi)).
-
----
-
-## 🧪 Testing Scenarios
-Verified flows in development:
-1. **Successful Login**: Token received and stored in `localStorage`.
-2. **Invalid Login**: Proper error messaging for wrong credentials.
-3. **Duplicate Login**: Prevented via database `UNIQUE` constraint.
-4. **401 Handling**: Redirect to login when token is missing or manually deleted.
-
----
-
-*This project was completed as a 2-day technical assignment.*
+*Built as a two-day technical assignment.*

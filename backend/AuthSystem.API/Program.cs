@@ -79,7 +79,8 @@ builder.Services.AddScoped<PasswordHasher>();
 builder.Services.AddScoped<JwtHelper>();
 
 // Configure JWT Authentication
-var jwtKey = builder.Configuration["Jwt:Key"] ?? "default_key_for_jwt_auth_system_12345";
+var jwtKey = builder.Configuration["Jwt:Key"]
+    ?? throw new InvalidOperationException("Jwt:Key is not configured. Set it in appsettings or user-secrets.");
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
